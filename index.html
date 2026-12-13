@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>德州撲克勝率計算機 Poker Equity</title>
+<style>
+:root{--bg:#0b2e1f;--panel:#123d2a;--panel2:#0e3323;--ink:#f2f5ef;--mut:#b9cdc0;--acc:#f5c542;--red:#e05252;--blue:#4da3ff;--line:#2a5a42}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:radial-gradient(120% 90% at 50% 0,#175c3a,var(--bg));color:var(--ink);line-height:1.55}
+header,main,footer{max-width:1080px;margin:auto;padding:14px}
+h1{font-size:1.55rem;margin:.2em 0}h2{font-size:1.12rem;margin:.2em 0 .5em;color:var(--acc)}
+.sub{color:var(--mut);margin:0}
+.grid{display:grid;gap:12px}@media(min-width:820px){.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.slots{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.slot{width:58px;height:80px;border:2px dashed #5b8a6f;border-radius:9px;background:#fff;color:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:1.25rem;cursor:pointer;padding:0}
+.slot small{font-size:.62rem;color:#555;font-weight:600}.slot.sel{border-color:var(--acc);box-shadow:0 0 0 3px #f5c54255}.slot.empty{background:#0a2a1c;color:var(--mut)}.slot.red{color:var(--red)}
+.lab{color:var(--mut);font-size:.85rem}
+.picker{display:grid;grid-template-columns:repeat(13,1fr);gap:4px;margin-top:10px}
+.pcard{border:1px solid #ccc;background:#fff;color:#111;border-radius:6px;padding:6px 0;font-weight:700;cursor:pointer;font-size:.86rem;min-height:40px}
+.pcard.red{color:var(--red)}.pcard.used{opacity:.25;text-decoration:line-through}.pcard:hover{outline:2px solid var(--acc)}
+button.act{background:var(--acc);color:#231a00;border:0;border-radius:9px;padding:10px 16px;font-weight:800;cursor:pointer;font-size:1rem}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 13px;cursor:pointer}
+button.preset{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 12px;cursor:pointer;margin:3px}
+select,input[type=number]{background:#0a2a1c;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:1rem;max-width:130px}
+input[type=range]{width:150px;accent-color:var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.big{font-size:2.4rem;font-weight:900;color:var(--acc);line-height:1.1}
+.bar{height:20px;border-radius:6px;overflow:hidden;display:flex;background:#071f14;margin:8px 0}
+.bar i{display:block;height:100%}.bw{background:#35c26e}.bt{background:#f5c542}.bl{background:#e05252}
+table{width:100%;border-collapse:collapse;font-size:.92rem}td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+.distrow{display:grid;grid-template-columns:92px 1fr 58px;gap:8px;align-items:center;margin:4px 0;font-size:.9rem}
+.distbar{height:14px;background:#071f14;border-radius:4px;overflow:hidden}.distbar i{display:block;height:100%;background:var(--blue)}
+canvas{width:100%;height:auto;background:#071f14;border-radius:10px}
+footer{color:var(--mut);font-size:.85rem}
+.outcard{display:inline-block;background:#fff;color:#111;border-radius:5px;padding:2px 7px;margin:2px;font-weight:700}.outcard.red{color:var(--red)}
+</style>
+</head>
+<body>
+<header>
+<h1>🃏 德州撲克勝率計算機</h1>
+<p class="sub">完整 7 張牌型評估器 + Monte Carlo 模擬：選你的底牌與公共牌，對上 1–9 位隨機對手，算勝率、平分率、補牌（outs）與底池賠率。</p>
+</header>
+<main class="grid">
+<section class="wide">
+<h2>1. 選牌</h2>
+<div class="lab">你的底牌（Hole Cards）</div>
+<div class="slots" id="holeSlots"></div>
+<div class="lab">公共牌（Flop / Turn / River，可留空）</div>
+<div class="slots" id="boardSlots"></div>
+<div class="row"><span class="lab">點選上方格子再點牌，或直接點牌依序填入。點已填格子可清除。</span>
+<button class="ghost" id="clearBtn">全部清除</button><button class="ghost" id="randomBtn">🎲 隨機發牌</button></div>
+<div id="picker" class="picker" aria-label="選牌器"></div>
+<div class="row" id="presets" aria-label="預設情境"></div>
+</section>
+
+<section>
+<h2>2. Monte Carlo 勝率模擬</h2>
+<div class="row"><label>對手人數 <input type="range" id="oppRange" min="1" max="9" value="1"> <b id="oppVal">1</b> 人</label></div>
+<div class="row"><label>模擬次數
+<select id="iterSel"><option value="2000">2,000（快）</option><option value="10000" selected>10,000</option><option value="50000">50,000（準）</option></select></label>
+<button class="act" id="runBtn">▶ 開始模擬</button></div>
+<div id="result"><p class="lab">尚未模擬。先選兩張底牌（或用預設情境），再按開始模擬。</p></div>
+</section>
+
+<section>
+<h2>3. 目前牌型與補牌 Outs</h2>
+<div id="handInfo"><p class="lab">選滿底牌後顯示目前最佳牌型；有 Flop/Turn 時計算能提升牌型類別的補牌。</p></div>
+</section>
+
+<section>
+<h2>4. 最終牌型分佈</h2>
+<canvas id="distCanvas" width="640" height="300"></canvas>
+<div id="distList"><p class="lab">模擬後顯示你最終成牌的類別分佈。</p></div>
+</section>
+
+<section>
+<h2>5. 底池賠率 Pot Odds</h2>
+<div class="row"><label>底池（跟注前）<input type="number" id="potIn" value="100" min="0"></label>
+<label>需跟注<input type="number" id="callIn" value="25" min="0"></label></div>
+<div class="row"><label>你的勝率 %<input type="number" id="eqIn" value="30" min="0" max="100"></label>
+<button class="ghost" id="potBtn">計算</button></div>
+<div id="potOut"></div>
+<p class="lab">所需勝率 = 跟注 ÷（底池＋跟注）。實際勝率高于所需勝率時，跟注的期望值（EV）為正（忽略未來下注與抽水）。</p>
+</section>
+
+<section class="wide">
+<h2>牌型大小速查</h2>
+<table><tr><th>牌型</th><th>說明</th></tr>
+<tr><td>同花順 Straight Flush</td><td>同花色連續五張；A-K-Q-J-10 為皇家同花順（最大），A-2-3-4-5 為最小同花順（wheel）</td></tr>
+<tr><td>四條 Four of a Kind</td><td>四張同點 + 踢腳牌</td></tr>
+<tr><td>葫蘆 Full House</td><td>三條 + 一對；先比三條點數</td></tr>
+<tr><td>同花 Flush</td><td>五張同花色，依點數逐張比較</td></tr>
+<tr><td>順子 Straight</td><td>五張連續；A 可作 1（wheel，5 高）或 14</td></tr>
+<tr><td>三條 / 兩對 / 一對 / 高牌</td><td>同類別依組成點數與踢腳牌逐一比較，完全相同則平分底池</td></tr></table>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁為教育與機率學習用途的模擬工具，所有勝率為 Monte Carlo 模擬估計值（有抽樣誤差），對手牌假設為隨機均勻分佈，不代表真實牌局中對手範圍、技術或結果；不構成賭博、投資或任何財務建議。請勿以此作為金錢決策依據，並遵守所在地法律與法定年齡規定。</p>
+</footer>
+<script>
+'use strict';
+/* ---------- core: cards ---------- */
+var RANKS='23456789TJQKA'; // index+2 = rank value
+var SUITS='shdc', SUIT_SYM={s:'♠',h:'♥',d:'♦',c:'♣'};
+var CAT_NAMES=['高牌','一對','兩對','三條','順子','同花','葫蘆','四條','同花順'];
+var CAT_EN=['High Card','Pair','Two Pair','Three of a Kind','Straight','Flush','Full House','Four of a Kind','Straight Flush'];
+function parseCard(c){
+  if(typeof c==='number')return c;
+  var s=String(c).trim(); if(s.length<2)throw new Error('bad card '+c);
+  var r=RANKS.indexOf(s[0].toUpperCase()), su=SUITS.indexOf(s[1].toLowerCase());
+  if(r<0||su<0)throw new Error('bad card '+c);
+  return su*13+r;
+}
+function cardRank(id){return (id%13)+2;}
+function cardSuit(id){return Math.floor(id/13);}
+function cardStr(id){return RANKS[id%13]+SUITS[cardSuit(id)];}
+function cardLabel(id){var r=RANKS[id%13];return (r==='T'?'10':r)+SUIT_SYM[SUITS[cardSuit(id)]];}
+function fullDeck(){var d=[];for(var i=0;i<52;i++)d.push(i);return d;}
+
+/* ---------- core: hand evaluator ---------- */
+function evaluate5(ids){
+  var ranks=ids.map(cardRank).sort(function(a,b){return b-a;});
+  var flush=ids.every(function(id){return cardSuit(id)===cardSuit(ids[0]);});
+  var uniq=[];ranks.forEach(function(r){if(uniq.indexOf(r)<0)uniq.push(r);});
+  var straightHigh=0;
+  if(uniq.length===5){
+    if(uniq[0]-uniq[4]===4)straightHigh=uniq[0];
+    else if(uniq.join(',')==='14,5,4,3,2')straightHigh=5; // wheel
+  }
+  // groups sorted by count desc, then rank desc
+  var counts={};ranks.forEach(function(r){counts[r]=(counts[r]||0)+1;});
+  var groups=Object.keys(counts).map(function(r){return{rank:+r,count:counts[r]};})
+    .sort(function(a,b){return b.count-a.count||b.rank-a.rank;});
+  var tb=groups.map(function(g){return g.rank;});
+  var cat;
+  if(straightHigh&&flush){cat=8;tb=[straightHigh];}
+  else if(groups[0].count===4)cat=7;
+  else if(groups[0].count===3&&groups[1]&&groups[1].count===2)cat=6;
+  else if(flush){cat=5;tb=ranks.slice();}
+  else if(straightHigh){cat=4;tb=[straightHigh];}
+  else if(groups[0].count===3)cat=3;
+  else if(groups[0].count===2&&groups[1]&&groups[1].count===2)cat=2;
+  else if(groups[0].count===2)cat=1;
+  else{cat=0;tb=ranks.slice();}
+  return makeResult(cat,tb);
+}
+function makeResult(cat,tb){
+  var score=cat,pad=tb.slice();
+  while(pad.length<5)pad.push(0);
+  for(var i=0;i<5;i++)score=score*15+pad[i];
+  var name=CAT_NAMES[cat];
+  if(cat===8&&tb[0]===14)name='皇家同花順';
+  return{category:cat,name:name,nameEn:CAT_EN[cat],tiebreak:tb.slice(),score:score};
+}
+function evaluate(cards){ // 5..7 cards (ids or strings) -> best 5
+  var ids=cards.map(parseCard);
+  if(ids.length<5||ids.length>7)throw new Error('evaluate needs 5-7 cards');
+  if(new Set(ids).size!==ids.length)throw new Error('duplicate card');
+  var best=null,n=ids.length;
+  // choose 5 of n
+  function rec(start,chosen){
+    if(chosen.length===5){
+      var r=evaluate5(chosen);
+      if(!best||r.score>best.score)best=r;
+      return;
+    }
+    for(var i=start;i<n;i++){
+      if(n-i<5-chosen.length)break;
+      chosen.push(ids[i]);rec(i+1,chosen);chosen.pop();
+    }
+  }
+  rec(0,[]);
+  return best;
+}
+function compareHands(a,b){var d=evaluate(a).score-evaluate(b).score;return d>0?1:d<0?-1:0;}
+
+/* ---------- seeded RNG + Monte Carlo ---------- */
+function mulberry32(seed){
+  var a=seed>>>0;
+  return function(){
+    a|=0;a=a+0x6D2B79F5|0;
+    var t=Math.imul(a^a>>>15,1|a);
+    t=t+Math.imul(t^t>>>7,61|t)^t;
+    return((t^t>>>14)>>>0)/4294967296;
+  };
+}
+function simulateEquity(opts){
+  var hole=(opts.hole||[]).map(parseCard), board=(opts.board||[]).map(parseCard);
+  var opponents=opts.opponents==null?1:opts.opponents;
+  var iterations=opts.iterations||10000;
+  var rng=opts.rng||mulberry32(opts.seed==null?123456789:opts.seed);
+  if(hole.length!==2)throw new Error('need exactly 2 hole cards');
+  if([0,3,4,5].indexOf(board.length)<0)throw new Error('board must be 0,3,4,5 cards');
+  if(opponents<1||opponents>9)throw new Error('opponents 1-9');
+  var used={};hole.concat(board).forEach(function(id){
+    if(used[id])throw new Error('duplicate card');used[id]=1;});
+  var deck=fullDeck().filter(function(id){return!used[id];});
+  var need=(5-board.length)+opponents*2;
+  var win=0,tie=0,lose=0,equitySum=0;
+  var dist=[0,0,0,0,0,0,0,0,0];
+  var work=deck.slice();
+  for(var it=0;it<iterations;it++){
+    // partial Fisher-Yates on a fresh copy order via swapping in work then restoring is messy; shuffle copy of indices cheaply
+    for(var i=0;i<need;i++){
+      var j=i+Math.floor(rng()*(work.length-i));
+      var tmp=work[i];work[i]=work[j];work[j]=tmp;
+    }
+    var fullBoard=board.concat(work.slice(0,5-board.length));
+    var hero=evaluate(hole.concat(fullBoard));
+    dist[hero.category]++;
+    var bestOpp=-1,oppScores=[];
+    for(var o=0;o<opponents;o++){
+      var oh=[work[5-board.length+o*2],work[5-board.length+o*2+1]];
+      var s=evaluate(oh.concat(fullBoard)).score;
+      oppScores.push(s);if(s>bestOpp)bestOpp=s;
+    }
+    if(hero.score>bestOpp){win++;equitySum+=1;}
+    else if(hero.score<bestOpp){lose++;}
+    else{
+      var tied=1;oppScores.forEach(function(s){if(s===hero.score)tied++;});
+      tie++;equitySum+=1/tied;
+    }
+    // restore work order for next iteration (undo swaps is unnecessary: any permutation is a valid deck order)
+  }
+  return{iterations:iterations,opponents:opponents,win:win,tie:tie,lose:lose,
+    winRate:win/iterations,tieRate:tie/iterations,loseRate:lose/iterations,
+    equity:equitySum/iterations,distribution:dist,
+    distributionRate:dist.map(function(c){return c/iterations;})};
+}
+
+/* ---------- outs ---------- */
+function calculateOuts(holeIn,boardIn){
+  var hole=holeIn.map(parseCard),board=boardIn.map(parseCard);
+  if(hole.length!==2)throw new Error('need 2 hole cards');
+  if(board.length!==3&&board.length!==4)
+    return{outs:[],count:0,byCategory:{},current:null,note:'需要 Flop（3 張）或 Turn（4 張）公共牌才能計算 outs'};
+  var current=evaluate(hole.concat(board).concat(board.length===3?[dummyUnused(hole,board)]:[]));
+  // for flop, "current" category uses best 5 of 5 (hole+flop); recompute cleanly:
+  current=evaluate(hole.concat(board).slice(0,5).concat(board.length===4?[]:[]));
+  if(board.length===4)current=evaluate(hole.concat(board)); // 6 cards
+  var used={};hole.concat(board).forEach(function(id){used[id]=1;});
+  var outs=[],byCategory={};
+  fullDeck().forEach(function(id){
+    if(used[id])return;
+    var r=evaluate(hole.concat(board,[id]));
+    if(r.category>current.category){
+      outs.push(id);
+      var k=CAT_NAMES[r.category];
+      (byCategory[k]=byCategory[k]||[]).push(id);
+    }
+  });
+  var unseen=52-hole.length-board.length;
+  return{outs:outs,count:outs.length,byCategory:byCategory,current:current,
+    unseen:unseen,hitNextCard:outs.length/unseen,
+    hitByRiver:board.length===3?1-((unseen-outs.length)/unseen)*((unseen-1-outs.length)/(unseen-1)):outs.length/unseen};
+}
+function dummyUnused(hole,board){var u={};hole.concat(board).forEach(function(i){u[i]=1;});
+  for(var i=0;i<52;i++)if(!u[i])return i;return 0;}
+
+/* ---------- pot odds ---------- */
+function potOdds(pot,call){
+  if(!(pot>=0)||!(call>0))throw new Error('pot>=0, call>0');
+  var required=call/(pot+call);
+  return{pot:pot,call:call,requiredEquity:required,ratio:pot/call,
+    ev:function(equity){return equity*(pot+call)-call;},
+    isProfitable:function(equity){return equity>required;}};
+}
+
+/* ---------- presets ---------- */
+var PRESETS=[
+ {name:'AA 單挑',hole:['As','Ah'],board:[],opp:1},
+ {name:'AKs 對 3 人',hole:['As','Ks'],board:[],opp:3},
+ {name:'同花聽牌 Flop',hole:['Ah','Kh'],board:['Qh','7h','2c'],opp:1},
+ {name:'順子聽牌',hole:['9s','8s'],board:['7d','6c','2h'],opp:2},
+ {name:'成葫蘆 Turn',hole:['8s','8h'],board:['8d','Kc','Ks','3d'],opp:1},
+ {name:'皇家聽牌 River 前',hole:['As','Ks'],board:['Qs','Js','4d','9c'],opp:1},
+ {name:'22 對 9 人',hole:['2s','2h'],board:[],opp:9},
+ {name:'72o 垃圾牌',hole:['7s','2h'],board:[],opp:1}
+];
+
+/* ---------- UI ---------- */
+var state={hole:[null,null],board:[null,null,null,null,null],selected:null,lastResult:null};
+function $(id){return document.getElementById(id);}
+function usedIds(){return state.hole.concat(state.board).filter(function(x){return x!=null;});}
+function slotEl(kind,idx,label){
+  var b=document.createElement('button');b.className='slot';b.type='button';
+  b.dataset.kind=kind;b.dataset.idx=idx;
+  var v=state[kind][idx];
+  if(v==null){b.classList.add('empty');b.innerHTML='<span>＋</span><small>'+label+'</small>';}
+  else{
+    if(SUITS[cardSuit(v)]==='h'||SUITS[cardSuit(v)]==='d')b.classList.add('red');
+    b.innerHTML='<span>'+cardLabel(v)+'</span><small>'+label+'</small>';
+  }
+  if(state.selected&&state.selected.kind===kind&&state.selected.idx===idx)b.classList.add('sel');
+  b.addEventListener('click',function(){
+    if(state[kind][idx]!=null&&(!state.selected||state.selected.kind!==kind||state.selected.idx!==idx)){
+      state.selected={kind:kind,idx:idx};
+    }else if(state[kind][idx]!=null){
+      state[kind][idx]=null;state.selected={kind:kind,idx:idx};
+    }else state.selected={kind:kind,idx:idx};
+    render();
+  });
+  return b;
+}
+function renderSlots(){
+  var hs=$('holeSlots'),bs=$('boardSlots');hs.innerHTML='';bs.innerHTML='';
+  hs.appendChild(slotEl('hole',0,'底牌 1'));hs.appendChild(slotEl('hole',1,'底牌 2'));
+  var labels=['Flop','Flop','Flop','Turn','River'];
+  for(var i=0;i<5;i++)bs.appendChild(slotEl('board',i,labels[i]));
+}
+function renderPicker(){
+  var p=$('picker');p.innerHTML='';var used=usedIds();
+  // rows by suit, A..2
+  for(var s=0;s<4;s++)for(var r=12;r>=0;r--){
+    var id=s*13+r;
+    var b=document.createElement('button');b.type='button';b.className='pcard';
+    if(SUITS[s]==='h'||SUITS[s]==='d')b.classList.add('red');
+    if(used.indexOf(id)>=0)b.classList.add('used');
+    b.textContent=cardLabel(id);b.dataset.card=id;
+    (function(id){b.addEventListener('click',function(){assignCard(id);});})(id);
+    p.appendChild(b);
+  }
+}
+function assignCard(id){
+  if(usedIds().indexOf(id)>=0)return;
+  var target=state.selected;
+  if(!target||state[target.kind][target.idx]!=null&&false){/* fallthrough */}
+  if(!target){
+    // first empty: hole first, then board
+    var kinds=['hole','board'];
+    for(var k=0;k<2&&!target;k++)for(var i=0;i<state[kinds[k]].length;i++)
+      if(state[kinds[k]][i]==null){target={kind:kinds[k],idx:i};break;}
+  }
+  if(!target)return;
+  state[target.kind][target.idx]=id;
+  // advance selection to next empty
+  state.selected=null;
+  var order=[['hole',0],['hole',1],['board',0],['board',1],['board',2],['board',3],['board',4]];
+  for(var j=0;j<order.length;j++)if(state[order[j][0]][order[j][1]]==null){
+    state.selected={kind:order[j][0],idx:order[j][1]};break;}
+  render();
+}
+function boardCards(){return state.board.filter(function(x){return x!=null;});}
+function renderHandInfo(){
+  var el=$('handInfo');
+  if(state.hole.some(function(x){return x==null;})){
+    el.innerHTML='<p class="lab">選滿兩張底牌後顯示目前最佳牌型與補牌。</p>';return;
+  }
+  var board=boardCards(),html='';
+  if(board.length>=3){
+    var cur=evaluate(state.hole.concat(board));
+    html+='<p>目前最佳牌型：<b style="color:var(--acc)">'+cur.name+'</b>（'+cur.nameEn+'）</p>';
+  }else{
+    var pair=cardRank(state.hole[0])===cardRank(state.hole[1]);
+    html+='<p>起手牌：<b>'+state.hole.map(cardLabel).join(' ')+'</b>'+(pair?'（口袋對子）':'')+
+      (cardSuit(state.hole[0])===cardSuit(state.hole[1])?' 同花':' 不同花')+'</p>';
+  }
+  if(board.length===3||board.length===4){
+    var o=calculateOuts(state.hole,board);
+    html+='<p>補牌 Outs：<b style="color:var(--acc)">'+o.count+' 張</b>（下一張命中率 '+
+      (o.hitNextCard*100).toFixed(1)+'%'+(board.length===3?'，到 River 命中率 '+(o.hitByRiver*100).toFixed(1)+'%':'')+'）</p>';
+    Object.keys(o.byCategory).forEach(function(k){
+      html+='<div>'+k+'：'+o.byCategory[k].map(function(id){
+        var red=(SUITS[cardSuit(id)]==='h'||SUITS[cardSuit(id)]==='d')?' red':'';
+        return '<span class="outcard'+red+'">'+cardLabel(id)+'</span>';}).join('')+'</div>';
+    });
+    if(!o.count)html+='<p class="lab">沒有能提升牌型類別的補牌（可能已成最強類別，或只能提升踢腳）。</p>';
+  }
+  el.innerHTML=html;
+}
+function render(){renderSlots();renderPicker();renderHandInfo();}
+function pct(x){return (x*100).toFixed(1)+'%';}
+function drawDist(rates){
+  var cv=$('distCanvas'),ctx=null;
+  try{ctx=cv&&cv.getContext?cv.getContext('2d'):null;}catch(e){ctx=null;}
+  if(!ctx)return;
+  var W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  var max=Math.max.apply(null,rates.concat([0.01]));
+  var bw=W/9;
+  ctx.font='15px sans-serif';ctx.textAlign='center';
+  for(var i=0;i<9;i++){
+    var h=(H-60)*(rates[i]/max);
+    ctx.fillStyle=i>=6?'#f5c542':i>=3?'#4da3ff':'#35c26e';
+    ctx.fillRect(i*bw+8,H-34-h,bw-16,h);
+    ctx.fillStyle='#f2f5ef';
+    ctx.fillText(CAT_NAMES[i],i*bw+bw/2,H-14);
+    ctx.fillText(pct(rates[i]),i*bw+bw/2,H-42-h);
+  }
+}
+function runSim(){
+  var out=$('result');
+  if(state.hole.some(function(x){return x==null;})){out.innerHTML='<p>⚠️ 請先選滿兩張底牌。</p>';return null;}
+  var board=boardCards();
+  if(board.length===1||board.length===2){out.innerHTML='<p>⚠️ 公共牌需為 0、3、4 或 5 張。</p>';return null;}
+  var opp=+$('oppRange').value,iters=+$('iterSel').value;
+  var r=simulateEquity({hole:state.hole,board:board,opponents:opp,iterations:iters,seed:(Date.now()%2147483647)});
+  state.lastResult=r;
+  out.innerHTML='<div class="big">'+pct(r.equity)+'</div><div class="lab">Equity（勝率＋平分份額）對 '+opp+' 位隨機對手，'+iters.toLocaleString()+' 次模擬</div>'+
+   '<div class="bar"><i class="bw" style="width:'+pct(r.winRate)+'"></i><i class="bt" style="width:'+pct(r.tieRate)+'"></i><i class="bl" style="width:'+pct(r.loseRate)+'"></i></div>'+
+   '<table><tr><td>🟢 勝</td><td>'+pct(r.winRate)+'（'+r.win.toLocaleString()+'）</td></tr>'+
+   '<tr><td>🟡 平分</td><td>'+pct(r.tieRate)+'（'+r.tie.toLocaleString()+'）</td></tr>'+
+   '<tr><td>🔴 敗</td><td>'+pct(r.loseRate)+'（'+r.lose.toLocaleString()+'）</td></tr></table>';
+  $('eqIn').value=(r.equity*100).toFixed(1);
+  var dl=$('distList');dl.innerHTML='';
+  for(var i=8;i>=0;i--){
+    var row=document.createElement('div');row.className='distrow';
+    row.innerHTML='<span>'+CAT_NAMES[i]+'</span><span class="distbar"><i style="width:'+pct(r.distributionRate[i])+'"></i></span><span>'+pct(r.distributionRate[i])+'</span>';
+    dl.appendChild(row);
+  }
+  drawDist(r.distributionRate);
+  calcPot();
+  return r;
+}
+function calcPot(){
+  var pot=parseFloat($('potIn').value)||0,call=parseFloat($('callIn').value)||0;
+  var eq=(parseFloat($('eqIn').value)||0)/100,el=$('potOut');
+  if(call<=0){el.innerHTML='<p class="lab">跟注金額需大於 0。</p>';return null;}
+  var po=potOdds(pot,call),ev=po.ev(eq);
+  el.innerHTML='<table><tr><td>底池賠率</td><td>'+po.ratio.toFixed(2)+' : 1</td></tr>'+
+   '<tr><td>所需勝率</td><td><b>'+pct(po.requiredEquity)+'</b></td></tr>'+
+   '<tr><td>你的勝率</td><td>'+pct(eq)+'</td></tr>'+
+   '<tr><td>跟注 EV</td><td><b style="color:'+(ev>=0?'#35c26e':'#e05252')+'">'+(ev>=0?'+':'')+ev.toFixed(2)+'</b>（'+(ev>=0?'有利可跟':'不利，理論上棄牌')+'）</td></tr></table>';
+  return po;
+}
+function applyPreset(p){
+  state.hole=p.hole.map(parseCard);
+  state.board=[null,null,null,null,null];
+  (p.board||[]).forEach(function(c,i){state.board[i]=parseCard(c);});
+  state.selected=null;
+  if(p.opp){$('oppRange').value=p.opp;$('oppVal').textContent=p.opp;}
+  render();
+}
+function init(){
+  var pr=$('presets');
+  PRESETS.forEach(function(p){
+    var b=document.createElement('button');b.className='preset';b.type='button';b.textContent=p.name;
+    b.addEventListener('click',function(){applyPreset(p);runSim();});
+    pr.appendChild(b);
+  });
+  $('oppRange').addEventListener('input',function(){$('oppVal').textContent=this.value;});
+  $('runBtn').addEventListener('click',runSim);
+  $('potBtn').addEventListener('click',calcPot);
+  $('clearBtn').addEventListener('click',function(){
+    state.hole=[null,null];state.board=[null,null,null,null,null];state.selected=null;render();});
+  $('randomBtn').addEventListener('click',function(){
+    var d=fullDeck(),rng=mulberry32(Date.now()%2147483647);
+    for(var i=0;i<7;i++){var j=i+Math.floor(rng()*(52-i));var t=d[i];d[i]=d[j];d[j]=t;}
+    state.hole=[d[0],d[1]];state.board=[d[2],d[3],d[4],null,null];state.selected=null;render();});
+  applyPreset(PRESETS[2]);
+  calcPot();
+}
+window.__app={
+  parseCard:parseCard,cardStr:cardStr,cardRank:cardRank,cardSuit:cardSuit,fullDeck:fullDeck,
+  evaluate:evaluate,evaluate5:function(c){return evaluate5(c.map(parseCard));},
+  compareHands:compareHands,simulateEquity:simulateEquity,calculateOuts:calculateOuts,
+  potOdds:potOdds,mulberry32:mulberry32,PRESETS:PRESETS,CAT_NAMES:CAT_NAMES,
+  state:state,applyPreset:applyPreset,runSim:runSim,assignCard:assignCard
+};
+init();
+</script>
+</body>
+</html>
